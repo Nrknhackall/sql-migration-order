@@ -1,5 +1,6 @@
 """Offline inventory of Flyway-style SQL migration filenames."""
 from __future__ import annotations
+
 import argparse
 import json
 import re
@@ -54,6 +55,14 @@ def audit_directory(directory: Path) -> Report:
     issues.sort(key=lambda issue: (issue.file.casefold(), issue.code))
     return Report(migrations, issues)
 
+def _render_json(value) -> str:
+    rendered = json.dumps(value, ensure_ascii=False, indent=2)
+    escaped = ''.join(
+        f'\\u{ord(character):04x}' if 0xD800 <= ord(character) <= 0xDFFF else character
+        for character in rendered
+    )
+    return escaped + '\n'
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description='Inventory Flyway-style SQL migration filenames without reading SQL bodies.')
     parser.add_argument('directory', type=Path)
@@ -65,7 +74,7 @@ def main(argv=None) -> int:
     except OSError as exc:
         print(f'error: cannot scan directory ({exc.__class__.__name__})', file=sys.stderr)
         return 2
-    print(json.dumps(asdict(report), ensure_ascii=False, indent=2))
+    print(_render_json(asdict(report)), end='')
     return 1 if report.issues else 0
 
 if __name__ == '__main__':

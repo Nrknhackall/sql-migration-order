@@ -1,10 +1,14 @@
+import io
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
-from sql_migration_order import audit_directory
+from unittest.mock import patch
+
+from sql_migration_order import Issue, Report, audit_directory, main
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,7 +50,7 @@ class MigrationAuditTests(unittest.TestCase):
 
     def test_sql_contents_are_not_read_or_returned(self):
         with tempfile.TemporaryDirectory() as td:
-            p = self.file(td, 'V1__safe.sql', 'SECRET SQL BODY')
+            self.file(td, 'V1__safe.sql', 'SECRET SQL BODY')
             r = audit_directory(Path(td))
             self.assertNotIn('SECRET SQL BODY', json.dumps(r.__dict__, default=lambda x: x.__dict__))
 
@@ -59,9 +63,22 @@ class MigrationAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             good = Path(td) / 'good'; bad = Path(td) / 'bad'; good.mkdir(); bad.mkdir()
             self.file(good, 'V1__init.sql'); self.file(bad, 'bad.sql')
-            g = subprocess.run([sys.executable, str(ROOT / 'sql_migration_order.py'), str(good)], capture_output=True, text=True, errors='replace')
-            b = subprocess.run([sys.executable, str(ROOT / 'sql_migration_order.py'), str(bad)], capture_output=True, text=True, errors='replace')
+            g = subprocess.run([sys.executable, str(ROOT / 'sql_migration_order.py'), str(good)], check=False, capture_output=True, text=True, errors='replace')
+            b = subprocess.run([sys.executable, str(ROOT / 'sql_migration_order.py'), str(bad)], check=False, capture_output=True, text=True, errors='replace')
             self.assertEqual((g.returncode, b.returncode), (0, 1))
+
+    def test_cli_escapes_surrogateescape_filenames_in_utf8_json(self):
+        with tempfile.TemporaryDirectory() as td:
+            report = Report([], [Issue('V1__bad\udcff雪😀.sql', 'invalid_name')])
+            output = io.StringIO()
+            with patch('sql_migration_order.audit_directory', return_value=report), redirect_stdout(output):
+                self.assertEqual(main([td]), 1)
+
+            output_bytes = output.getvalue().encode('utf-8')
+            parsed = json.loads(output_bytes.decode('utf-8'))
+            self.assertEqual(parsed['issues'][0]['file'], 'V1__bad\udcff雪😀.sql')
+            self.assertIn(r'\udcff', output_bytes.decode('utf-8'))
+            self.assertIn('雪😀', output_bytes.decode('utf-8'))
 
 if __name__ == '__main__':
     unittest.main()
