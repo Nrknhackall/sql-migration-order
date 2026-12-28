@@ -13,6 +13,8 @@ python -m unittest discover -s tests -v
 
 The scan is recursive and read-only. It checks filenames only and does not connect to or modify a database, infer missing versions, validate SQL syntax, or confirm migration compatibility. Exit codes: `0` no findings, `1` naming/version findings, `2` directory error.
 
+JSON output escapes undecodable filename code points so it remains valid UTF-8 for downstream tools.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
